@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "ClearPane Markdown review",
+    "description": "Read Markdown in the DSH right document preview, select passages, collect comments, and submit one batch to the current session. Open a .md or .markdown file with the ClearPane viewer, choose Comment on selection, then edit, remove, or send items from Pending. Adding a comment does not run the Agent. Only Send batch submits paths, quotes, comments, and the optional shared instruction to the current DSH session. Files are read through DSH's authorized file service; no separate HTTP server is started. Draft paths, content signatures, comments, and send state are stored only in this browser and survive tab closure or refresh; Markdown bodies and images are never stored. Sending or clearing removes the corresponding data. Disabling restores the built-in DSH Markdown preview without deleting drafts."
+  }
+}
