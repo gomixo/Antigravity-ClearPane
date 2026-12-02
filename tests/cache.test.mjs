@@ -100,3 +100,14 @@ test('selection anchors survive drafts, comments and cache validation without ac
   model.success(model.begin(model.path), { ...document, text: 'changed' });
   assert.notEqual(model.comments[0].revision, model.revision);
 });
+
+test('cache rejects comments from a POSIX file differing only in case', () => {
+  const model = new PreviewSession();
+  model.success(model.begin('/Users/test/Article.md'), {
+    path: '/Users/test/Article.md', name: 'Article.md', text: 'text', checkedAt: '',
+  });
+  model.selectQuote('text', 'A'); model.addComment('A', true, 'change');
+  const state = model.snapshot();
+  state.comments[0].path = '/Users/test/article.md';
+  assert.throws(() => new SessionCache().write('A', 0, state), /无效/);
+});

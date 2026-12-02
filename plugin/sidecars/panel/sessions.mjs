@@ -1,4 +1,5 @@
 import { MAX_BYTES } from './files.mjs';
+import { pathKey } from './paths.mjs';
 
 const string = (value, limit) => typeof value === 'string' && value.length <= limit;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
@@ -18,7 +19,7 @@ export function validateSnapshot(state, conversationId) {
       string(state.document.name, 32768) && string(state.document.checkedAt, 100) &&
       string(state.document.text, MAX_BYTES) && Buffer.byteLength(state.document.text, 'utf8') <= MAX_BYTES)) ||
     !(state.draft === null || quote(state.draft)) || !Array.isArray(state.comments) ||
-    !state.comments.every(item => quote(item) && item.path.toLowerCase() === state.path.toLowerCase() &&
+    !state.comments.every(item => quote(item) && pathKey(item.path) === pathKey(state.path) &&
       string(item.comment, 4000) && typeof item.sourceChanged === 'boolean') ||
     !string(state.commentText, 4000) || !string(state.instruction, 4000) ||
     !Number.isFinite(state.scrollTop) || state.scrollTop < 0) throw new Error('无效的会话状态。');

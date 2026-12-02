@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -137,6 +137,14 @@ test('personal installer preserves other plugins and backs up updates', { timeou
   marketplace = JSON.parse(await readFile(catalog));
   assert.equal(marketplace.plugins.length, 2);
   assert.match(await readFile(join(profile, '.codex/plugins/clearpane/server.mjs'), 'utf8'), /StdioServerTransport/);
+  // macOS tmpdir uses /var, whose canonical path starts with /private/var.
+  // Parent aliases are valid; linking the plugin directory itself is not.
+  const target = join(profile, '.codex/plugins/clearpane');
+  const moved = join(profile, 'original-plugin');
+  await rename(target, moved);
+  await symlink(moved, target, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(install(['--update']), error => /插件目录是链接/.test(error.stderr));
+  assert.match(await readFile(join(moved, 'server.mjs'), 'utf8'), /StdioServerTransport/);
 });
 
 test('packaged reader opens without MCP and survives its launcher', { timeout: 20000 }, async t => {
@@ -156,7 +164,7 @@ test('packaged reader opens without MCP and survives its launcher', { timeout: 2
     'X-ClearPane-Token': new URLSearchParams(location.hash.slice(1)).get('token') };
   assert.equal((await fetch(url)).status, 200);
   const context = await (await fetch(`${location.origin}/api/context`, { method: 'POST', headers, body: '{}' })).json();
-  assert.equal(context.initialPath, path);
+  assert.equal(context.initialPath, await realpath(path));
   const read = await (await fetch(`${location.origin}/api/read`, { method: 'POST', headers, body: JSON.stringify({ path }) })).json();
   assert.equal(read.text, '# 手册\n\n可批注正文');
   const invalid = join(temporary, '不存在.md');

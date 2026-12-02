@@ -1,22 +1,20 @@
+import { findBrowser, browserCommand } from '../scripts/browser-tool.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile, mkdtemp, mkdir, writeFile, rm, rename, utimes } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { WorkspaceFiles } from '../plugin/sidecars/panel/workspace-files.mjs';
 import { readMarkdown } from '../plugin/sidecars/panel/files.mjs';
 
-const run = promisify(execFile);
-const browser = process.env.AGENT_BROWSER_BIN || join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/bin/agent-browser-win32-x64.exe');
+const browser = await findBrowser().catch(() => null);
 const panel = new URL('../plugin/sidecars/panel/', import.meta.url);
 
 test('workspace list and automatic saved-file updates protect reading, selections, drafts and hidden panes', { timeout: 180000 }, async t => {
-  try { await access(browser); await access(new URL('assets/app.js', panel)); }
+  try { if (!browser) throw new Error('agent-browser unavailable'); await access(new URL('assets/app.js', panel)); }
   catch { t.skip('Build assets and install agent-browser to run the browser check'); return; }
   const directory = await mkdtemp(join(tmpdir(), 'clearpane-workspace-ui-'));
   const root = join(directory, '工作区');
@@ -71,7 +69,7 @@ test('workspace list and automatic saved-file updates protect reading, selection
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const session = 'clearpane-workspace-' + randomUUID();
-  const command = async (...args) => (await run(browser, ['--session', session, ...args], { windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024 })).stdout;
+  const command = browserCommand(browser, session);
   const evaluate = async code => {
     let output;
     try { output = await command('eval', '-b', Buffer.from(`(async () => {
@@ -81,7 +79,10 @@ test('workspace list and automatic saved-file updates protect reading, selection
       const select = () => { const node = $('preview').querySelector('p').firstChild; const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, 2); window.getSelection().removeAllRanges(); window.getSelection().addRange(range); document.dispatchEvent(new Event('selectionchange')); };
       ${code}
       return 'ok'; })()`).toString('base64')); }
-    catch (error) { throw new Error(error.stderr || error.message.slice(0, 200)); }
+    catch (error) {
+      const state = await command('eval', 'JSON.stringify({hidden:document.hidden,visibility:document.visibilityState,status:document.getElementById("status")?.textContent,commentOpen:!document.getElementById("comment-panel")?.hidden,reads:window.qa?.reads})').catch(() => 'diagnostics unavailable');
+      throw new Error((error.stderr || error.message.slice(0, 200)) + '\nStep: ' + code.slice(0, 180) + '\nState: ' + state);
+    }
     assert.match(output, /"ok"/);
   };
   try {

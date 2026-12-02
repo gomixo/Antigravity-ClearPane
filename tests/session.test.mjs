@@ -137,3 +137,19 @@ test('comment binds to readable content, exact file and conversation; changed or
   assert.match(message, /> a\n> b/);
   assert.match(message, /评论：\ncomment$/);
 });
+
+test('POSIX paths differing in case keep their drafts and batches separate', () => {
+  const model = new PreviewSession();
+  const path = '/Volumes/CaseSensitive/Article.md';
+  model.success(model.begin(path), doc('same text', path));
+  model.selectQuote('same', 'A'); model.addComment('A', true, 'change');
+  assert.throws(() => model.begin('/Volumes/CaseSensitive/article.md'), /先发送或清空/);
+  model.clearComments();
+  model.selectQuote('same', 'A');
+  model.success(model.begin('/Volumes/CaseSensitive/article.md'), doc('same text', '/Volumes/CaseSensitive/article.md'));
+  assert.equal(model.draft.valid, false);
+  const windows = new PreviewSession();
+  windows.success(windows.begin('D:/Article.md'), doc('same text', 'D:/Article.md'));
+  windows.selectQuote('same', 'A'); windows.addComment('A', true, 'change');
+  assert.doesNotThrow(() => windows.begin('d:/article.md'));
+});
