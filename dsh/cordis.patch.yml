@@ -1,0 +1,4 @@
+- insert:
+    - id: clearpane-dsh
+      name: '@local/clearpane-dsh'
+      config: {}

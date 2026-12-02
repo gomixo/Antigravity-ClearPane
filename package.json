@@ -4,16 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "npm run build:dsh && node --test tests/*.test.mjs",
     "build": "node scripts/build.mjs",
     "package": "npm run build && node scripts/package.mjs",
     "install:local": "node scripts/install-local.mjs",
     "build:codex": "node scripts/build-codex.mjs",
-    "build:all": "npm run build && npm run build:codex",
+    "build:dsh": "node scripts/build-dsh.mjs",
+    "build:all": "npm run build && npm run build:codex && npm run build:dsh",
     "package:codex": "npm run build:codex",
     "start:codex": "node dist/codex-clearpane/start.mjs",
     "install:codex": "node scripts/install-codex.mjs",
-    "test:codex": "npm run build:codex && node --test tests/codex*.test.mjs"
+    "test:codex": "npm run build:codex && node --test tests/codex*.test.mjs",
+    "test:dsh": "npm run build:dsh && node --test tests/dsh*.test.mjs"
   },
   "engines": {
     "node": ">=22"
