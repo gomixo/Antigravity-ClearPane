@@ -1,4 +1,4 @@
-import { access, cp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, lstat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,7 @@ try { await access(target); installed = true; } catch (error) { if (error.code !
 const backup = join(profile, '.codex/clearpane-backups', String(Date.now()));
 if (installed) {
   if (!process.argv.includes('--update')) throw new Error('ClearPane 目录已存在，使用 --update 备份更新。');
-  if ((await realpath(target)).toLowerCase() !== target.toLowerCase()) throw new Error('插件目录是链接，拒绝覆盖。');
+  if ((await lstat(target)).isSymbolicLink()) throw new Error('插件目录是链接，拒绝覆盖。');
   if (JSON.parse(await readFile(join(target, 'plugin.json'), 'utf8')).name !== 'clearpane') throw new Error('插件标识不匹配。');
   await mkdir(backup, { recursive: true });
   await cp(target, join(backup, 'plugin'), { recursive: true });

@@ -1,11 +1,18 @@
-import { PreviewSession, batchMessage, QUOTE_LIMIT, COMMENT_LIMIT, MESSAGE_LIMIT } from './session.mjs';
+import { PreviewSession, pathKey, batchMessage, QUOTE_LIMIT, COMMENT_LIMIT, MESSAGE_LIMIT } from './session.mjs';
 import { renderMarkdown, renderDiagrams } from './render.mjs';
 import { saveRange, restoreRange } from './anchors.mjs';
 import { loadImages } from './images.mjs';
+import { isMac, isSubmitShortcut } from './shortcuts.mjs';
 import 'katex/dist/katex.min.css';
 
 const $ = id => document.getElementById(id);
 const bridge = window.clearpane ?? window.sidecar;
+const mac = isMac(navigator.userAgentData?.platform ?? navigator.platform);
+for (const [id, label] of [['add-comment', '加入待发送'], ['send-batch', '统一发送']]) {
+  $(id).textContent = `${label}（${mac ? '⌘' : 'Ctrl'}+Enter）`;
+  $(id).setAttribute('aria-keyshortcuts', mac ? 'Meta+Enter Control+Enter' : 'Control+Enter');
+}
+$('link-dialog').querySelector('p').textContent = `按 ${mac ? '⌘' : 'Ctrl'}+C 复制地址。`;
 let model = new PreviewSession();
 let active = false;
 let selection = null;
@@ -631,7 +638,7 @@ async function read(path) {
   interactionVersion++;
   path = path.trim().replace(/^"(.*)"$/, '$1');
   const previous = model.document;
-  const sameFile = previous?.path.toLowerCase() === path.toLowerCase();
+  const sameFile = previous && pathKey(previous.path) === pathKey(path);
   let ticket;
   try { ticket = model.begin(path); } catch (error) { note(error.message, true); return; }
   invalidateSelection();
@@ -669,7 +676,7 @@ function openInitial() {
 
 function displayRead(ticket, data, sameFile, refreshImages = false) {
   const target = context;
-  const changed = !model.document || model.document.text !== data.text || model.document.path.toLowerCase() !== data.path.toLowerCase();
+  const changed = !model.document || model.document.text !== data.text || pathKey(model.document.path) !== pathKey(data.path);
   const rendered = changed ? renderMarkdown(data.text) : null;
   const ratio = sameFile && $('reader').scrollHeight > $('reader').clientHeight ? $('reader').scrollTop / ($('reader').scrollHeight - $('reader').clientHeight) : 0;
   model.success(ticket, data);
@@ -900,7 +907,7 @@ for (const [formId, buttonId, isOpen] of [
   ['batch-form', 'send-batch', () => $('batch-dialog').open],
 ]) {
   on($(formId), 'keydown', event => {
-    if (event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.isComposing || event.repeat || !isOpen()) return;
+    if (!isSubmitShortcut(event, mac) || !isOpen()) return;
     event.preventDefault();
     controls();
     if (!$(buttonId).disabled) $(formId).requestSubmit($(buttonId));

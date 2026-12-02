@@ -1,7 +1,9 @@
+import { pathKey } from '../plugin/sidecars/panel/paths.mjs';
+export { pathKey };
+
 export const QUOTE_LIMIT = 8000;
 export const COMMENT_LIMIT = 4000;
 export const MESSAGE_LIMIT = 14000;
-const key = path => path.toLowerCase();
 
 export class PreviewSession {
   path = '';
@@ -36,8 +38,8 @@ export class PreviewSession {
 
   begin(path) {
     if (this.sending) throw new Error('发送期间不能读取文件。');
-    if (this.comments.length && key(path) !== key(this.comments[0].path)) throw new Error('请先发送或清空待发送评论，再切换文件。');
-    if (key(path) !== key(this.path)) {
+    if (this.comments.length && pathKey(path) !== pathKey(this.comments[0].path)) throw new Error('请先发送或清空待发送评论，再切换文件。');
+    if (pathKey(path) !== pathKey(this.path)) {
       this.path = path;
       this.document = null;
       this.session++;
@@ -50,7 +52,7 @@ export class PreviewSession {
   current(ticket) { return ticket.session === this.session && ticket.request === this.request; }
   success(ticket, document) {
     if (!this.current(ticket)) return null;
-    const changed = !this.document || this.document.text !== document.text || key(this.document.path) !== key(document.path);
+    const changed = !this.document || this.document.text !== document.text || pathKey(this.document.path) !== pathKey(document.path);
     if (changed) { this.revision++; this.invalidateQuote(); }
     this.path = document.path;
     this.document = document;
@@ -106,7 +108,7 @@ export class PreviewSession {
     if (!this.comments.length) return '请先加入评论。';
     if (!conversationId || this.comments.some(item => item.conversationId !== conversationId)) return '目标会话已变化，不能发送原批评论。';
     if (this.loading) return '请等待文件读取完成。';
-    if (this.comments.some(item => key(item.path) !== key(this.path))) return '待发送评论必须来自当前文件。';
+    if (this.comments.some(item => pathKey(item.path) !== pathKey(this.path))) return '待发送评论必须来自当前文件。';
     if (instruction.length > COMMENT_LIMIT) return '统一指令超过 4,000 字符。';
     if (this.comments.some(item => !item.comment.trim() || item.comment.length > COMMENT_LIMIT)) return '每条评论须为 1–4,000 字符。';
     const message = batchMessage(this.comments, instruction);

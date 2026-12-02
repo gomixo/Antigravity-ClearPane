@@ -1,18 +1,17 @@
+import { findBrowser, browserCommand } from '../scripts/browser-tool.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { createReaderService } from '../codex/service.mjs';
 
-const browser = process.env.AGENT_BROWSER_BIN || join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/bin/agent-browser-win32-x64.exe');
+const browser = await findBrowser().catch(() => null);
 test('Codex browser review and MCP Apps protocol: rendering, drafts, copy and one batch message', { timeout: 120000 }, async t => {
-  try { await access(browser); await access(resolve('codex/web/assets/app.js')); }
+  try { if (!browser) throw new Error('agent-browser unavailable'); await access(resolve('codex/web/assets/app.js')); }
   catch { t.skip('Run npm run build:codex and install agent-browser'); return; }
   const temporary = await mkdtemp(join(tmpdir(), 'clearpane-codex-ui-'));
   const path = join(temporary, '文章.md');
@@ -66,9 +65,8 @@ test('Codex browser review and MCP Apps protocol: rendering, drafts, copy and on
     } catch (error) { response.writeHead(500).end(error.message); }
   });
   await new Promise(resolveListen => host.listen(0, '127.0.0.1', resolveListen));
-  const run = promisify(execFile);
   const session = 'clearpane-codex-' + randomUUID();
-  const command = async (...args) => (await run(browser, ['--session', session, ...args], { windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024 })).stdout;
+  const command = browserCommand(browser, session);
   t.after(async () => {
     await command('close').catch(() => {}); await service.close(); host.closeAllConnections();
     await new Promise(resolveClose => host.close(resolveClose));
@@ -109,6 +107,7 @@ test('Codex browser review and MCP Apps protocol: rendering, drafts, copy and on
     check($('batch-count').textContent === '2' && $('batch-instruction').value === '一起修改', 'Reload lost drafts');
     $('settings-toggle').click(); $('color-mode').value = 'dark'; $('color-mode').dispatchEvent(new Event('change'));
     check(doc.documentElement.dataset.colorMode === 'dark', 'Theme not applied');
+    $('reader').focus(); doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     doc.defaultView.getSelection().removeAllRanges(); doc.dispatchEvent(new Event('selectionchange'));`);
   await writeFile(path, source + '\n\n外部更新内容。');
   await evaluate(`${local}

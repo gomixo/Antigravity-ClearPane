@@ -1,3 +1,4 @@
+import { findBrowser, browserCommand } from '../scripts/browser-tool.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -11,12 +12,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
 const run = promisify(execFile);
-const browser = process.env.AGENT_BROWSER_BIN || join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/bin/agent-browser-win32-x64.exe');
+const browser = await findBrowser().catch(() => null);
 const loader = join(homedir(), '.gemini/config/node_modules/sidecar_sdk/register_loader.js');
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600"><rect width="1200" height="600" fill="#34765d"/><text x="60" y="300" font-size="100" fill="white">ClearPane image</text></svg>';
 
 test('real SDK displays local and network images, preserves comments and cleans up stale loads', { timeout: 120000 }, async t => {
-  try { await access(browser); await access(loader); await access(new URL('../plugin/sidecars/panel/assets/app.js', import.meta.url)); }
+  try { if (!browser) throw new Error('agent-browser unavailable'); await access(loader); await access(new URL('../plugin/sidecars/panel/assets/app.js', import.meta.url)); }
   catch { t.skip('Installed SDK, browser and build required'); return; }
   const openssl = process.env.OPENSSL_BIN || (process.platform === 'win32' ? 'C:/Program Files/Git/usr/bin/openssl.exe' : 'openssl');
   try { await run(openssl, ['version'], { windowsHide: true }); }
@@ -65,7 +66,11 @@ test('real SDK displays local and network images, preserves comments and cleans 
   let diagnostics = '';
   child.stderr.on('data', data => { diagnostics += String(data); });
   const session = 'clearpane-images-' + randomUUID();
-  const command = async (...args) => (await run(browser, ['--session', session, '--ignore-https-errors', ...args], { windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024 })).stdout;
+  const attached = Boolean(process.env.AGENT_BROWSER_CDP);
+  const loadedImages = attached ? 5 : 6;
+  const failedImages = attached ? 4 : 3;
+  if (attached) t.diagnostic('External Chrome retains certificate validation: the self-signed HTTPS fixture must be rejected.');
+  const command = browserCommand(browser, session, attached ? [] : ['--ignore-https-errors']);
   const evaluate = async code => {
     try {
       const output = await command('eval', '-b', Buffer.from(`(async () => {
@@ -96,10 +101,10 @@ test('real SDK displays local and network images, preserves comments and cleans 
       const fetch = sidecar.fetch.bind(sidecar);
       sidecar.fetch = (url, options) => { if (url === '/api/images/read') qa.imageReads++; return fetch(url, options); };
       open(${JSON.stringify(file)});
-      await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === 6);
-      await wait(() => [...document.querySelectorAll('.image-placeholder')].filter(n => !n.hidden && /失败|不存在/.test(n.textContent)).length === 3);
+      await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages});
+      await wait(() => [...document.querySelectorAll('.image-placeholder')].filter(n => !n.hidden && /失败|不存在/.test(n.textContent)).length === ${failedImages});
       check(document.querySelector('img[alt="network"]').naturalWidth === 1200, 'network image');
-      check(document.querySelector('img[alt="https"]').naturalWidth === 1200, 'HTTPS image');
+      check(${attached} ? document.querySelector('img[alt="https"]').nextElementSibling.textContent.includes('失败') : document.querySelector('img[alt="https"]').naturalWidth === 1200, 'HTTPS certificate behavior');
       check(document.querySelector('img[alt="file-uri"]').src.startsWith('blob:'), 'local not blob');
       check(document.querySelector('img[alt="network"]').referrerPolicy === 'no-referrer', 'referrer policy');
       window.originalReads = qa.imageReads;
@@ -118,7 +123,7 @@ test('real SDK displays local and network images, preserves comments and cleans 
       await new Promise(r => setTimeout(r, 2200));
       check(qa.imageReads === originalReads && $('preview').firstChild === beforePreview, 'polling reloaded images');
       $('refresh').click();
-      await wait(() => qa.imageReads > originalReads && !$('refresh').disabled && document.querySelectorAll('.document-image img:not([hidden])').length === 6);
+      await wait(() => qa.imageReads > originalReads && !$('refresh').disabled && document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages});
       check(CSS.highlights.get('comments').size === 1 && $('batch-count').textContent === '1', 'refresh lost comment');
       check(Math.abs($('reader').scrollTop - beforeTop) < 4, 'refresh lost scroll: ' + $('reader').scrollTop + ' vs ' + beforeTop);
       $('show-batch').click(); $('clear-batch').click(); $('close-batch').click();`);
@@ -135,7 +140,7 @@ test('real SDK displays local and network images, preserves comments and cleans 
       check(currentUrls.every(url => qa.revoked.includes(url)), 'blob URLs leaked');
       check(!document.querySelector('.document-image'), 'old images remain');
       open(${JSON.stringify(file)});
-      await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === 6);
+      await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages});
       const nativeFetch = sidecar.fetch;
       sidecar.fetch = async (url, options) => {
         if (url !== '/api/images/read') return nativeFetch(url, options);
@@ -148,19 +153,19 @@ test('real SDK displays local and network images, preserves comments and cleans 
       const created = qa.created.length; qa.finish(); await new Promise(r => setTimeout(r, 50));
       check(qa.created.length === created && !document.querySelector('.document-image'), 'late image entered new article');
       sidecar.fetch = nativeFetch;
-      open(${JSON.stringify(file)}); await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === 6);
+      open(${JSON.stringify(file)}); await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages});
       sidecar.conversationId = 'B'; document.dispatchEvent(new Event('selectionchange'));
       await wait(() => !$('open').disabled && $('preview').hidden);
       sidecar.conversationId = 'A'; document.dispatchEvent(new Event('selectionchange'));
-      await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === 6);
+      await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages});
       const cache = await (await sidecar.fetch('/api/session/read', { method: 'POST', body: JSON.stringify({ conversationId: 'A' }) })).json();
       check(!JSON.stringify(cache).includes('blob:'), 'image bytes or blob cached');`);
     await command('reload');
-    await evaluate(`await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === 6);
+    await evaluate(`await wait(() => document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages});
       check($('preview').textContent.includes('可选评论正文'), 'recreated page lost article');`);
     await writeFile(file, article + '\n\n![updated](<' + pathToFileURL(image).href + '>)');
-    await evaluate(`await wait(() => document.querySelector('img[alt="updated"]')?.naturalWidth === 1200 && document.querySelectorAll('.document-image img:not([hidden])').length === 7);
-      check(document.querySelectorAll('.document-image img:not([hidden])').length === 7, 'automatic update lost images');`);
+    await evaluate(`await wait(() => document.querySelector('img[alt="updated"]')?.naturalWidth === 1200 && document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages + 1});
+      check(document.querySelectorAll('.document-image img:not([hidden])').length === ${loadedImages + 1}, 'automatic update lost images');`);
   } finally {
     await command('close').catch(() => {});
     remote.closeAllConnections(); await new Promise(resolve => remote.close(resolve));

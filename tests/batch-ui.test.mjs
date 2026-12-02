@@ -1,15 +1,12 @@
+import { findBrowser, browserCommand } from '../scripts/browser-tool.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const run = promisify(execFile);
-const browser = process.env.AGENT_BROWSER_BIN || join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/bin/agent-browser-win32-x64.exe');
+const browser = await findBrowser().catch(() => null);
 const panel = new URL('../plugin/sidecars/panel/', import.meta.url);
 const preload = `
 const qa = window.qa = { calls: [], finish: null, mode: 'pending', states: new Map(JSON.parse(sessionStorage.getItem('restore') || '[]')), feedbackTimers: [] };
@@ -53,7 +50,7 @@ window.sidecar = { conversationId: 'A', fetch: async (url, options) => {
 `;
 
 test('comment shortcuts, responsive help and batch send lifecycle', { timeout: 120000 }, async t => {
-  try { await access(browser); await access(new URL('assets/app.js', panel)); }
+  try { if (!browser) throw new Error('agent-browser unavailable'); await access(new URL('assets/app.js', panel)); }
   catch { t.skip('Build assets and install agent-browser to run the browser check'); return; }
   const server = createServer(async (request, response) => {
     try {
@@ -70,13 +67,15 @@ test('comment shortcuts, responsive help and batch send lifecycle', { timeout: 1
     } catch { response.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  await mkdir(resolve('.local'), { recursive: true });
   const session = 'clearpane-batch-' + randomUUID();
-  const command = async (...args) => (await run(browser, ['--session', session, ...args], { windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024 })).stdout;
+  const command = browserCommand(browser, session);
   const evaluate = async code => {
     const output = await command('eval', '-b', Buffer.from(code).toString('base64')).catch(error => { throw new Error(error.stderr || error.message.slice(0, 200)); });
     assert.match(output, /"ok"/);
   };
   const ready = `async function waitFor(check) { for (let i = 0; i < 200; i++) { if (check()) return; await new Promise(r => setTimeout(r, 10)); } throw new Error('UI wait timed out'); }
+    const mac = /mac/i.test(navigator.userAgentData?.platform ?? navigator.platform);
     const $ = id => document.getElementById(id);
     function check(value, message) { if (!value) throw new Error(message); }
     function shortcut(target, options = {}) { return target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true, ...options })); }
@@ -201,7 +200,7 @@ test('comment shortcuts, responsive help and batch send lifecycle', { timeout: 1
         check(shortcut($('comment'), options), 'Ignored key was prevented');
         check(!$('comment-panel').hidden && $('batch-list').children.length === 2, 'Ignored key added a comment');
       }
-      check($('add-comment').textContent === '加入待发送（Ctrl+Enter）' && $('add-comment').getAttribute('aria-keyshortcuts') === 'Control+Enter', 'Add shortcut hint missing');
+      check($('add-comment').textContent === '加入待发送（' + (mac ? '⌘' : 'Ctrl') + '+Enter）' && $('add-comment').getAttribute('aria-keyshortcuts') === (mac ? 'Meta+Enter Control+Enter' : 'Control+Enter'), 'Add shortcut hint missing');
       $('comment').focus(); $('comment').setSelectionRange(5, 5);
       return 'ok'; })()`);
     await command('press', 'Enter');
@@ -230,7 +229,7 @@ test('comment shortcuts, responsive help and batch send lifecycle', { timeout: 1
       await evaluate(`(() => { document.getElementById('close-batch').click(); document.getElementById('resume-comment').click(); return 'ok'; })()`);
     }
     await command('set', 'viewport', '800', '700');
-    await command('press', 'Control+Enter');
+    await command('press', process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
     await evaluate(`(async () => { ${ready}
       check($('comment-panel').hidden && $('batch-list').children.length === 3 && !qa.calls.length, 'Shortcut must add once without calling Agent');
       checkCount(3);
@@ -277,7 +276,7 @@ test('comment shortcuts, responsive help and batch send lifecycle', { timeout: 1
           check(shortcut(target, options) && $('batch-dialog').open && !qa.calls.length, 'Ignored key sent the batch');
         }
       }
-      check($('send-batch').textContent === '统一发送（Ctrl+Enter）' && $('send-batch').getAttribute('aria-keyshortcuts') === 'Control+Enter', 'Send shortcut hint missing');
+      check($('send-batch').textContent === '统一发送（' + (mac ? '⌘' : 'Ctrl') + '+Enter）' && $('send-batch').getAttribute('aria-keyshortcuts') === (mac ? 'Meta+Enter Control+Enter' : 'Control+Enter'), 'Send shortcut hint missing');
       shortcut($('batch-comment-0'));
       check(!$('batch-dialog').open, 'Dialog must close before the send settles');
       check(document.activeElement === $('reader') && $('reader').scrollTop === top, 'Reading focus or position changed');
@@ -322,7 +321,7 @@ test('comment shortcuts, responsive help and batch send lifecycle', { timeout: 1
         qa.mode = '${outcome}'; $('show-batch').click(); qa.readingTop = $('reader').scrollTop;
         $('batch-instruction').focus();
         return 'ok'; })()`);
-      await command('press', 'Control+Enter');
+      await command('press', process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
       await evaluate(`(async () => { ${ready}
         check(!$('batch-dialog').open && $('reader').scrollTop === qa.readingTop, 'Return must be immediate');
         await waitFor(() => qa.calls.length === 1);

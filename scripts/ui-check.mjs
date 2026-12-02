@@ -1,10 +1,10 @@
 // Run scripts/ui-server.mjs first. Uses a temporary SDK service and simulated sends only.
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
-import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { findBrowser } from './browser-tool.mjs';
 
-const executable = join(homedir(), 'AppData/Roaming/npm/node_modules/agent-browser/bin/agent-browser-win32-x64.exe');
+const executable = await findBrowser();
 const url = (await readFile(new URL('../.local/ui-url.txt', import.meta.url), 'utf8')).trim();
 function browser(args, input) {
   const result = spawnSync(executable, ['--session', 'clearpane-check', ...args], { input, encoding: 'utf8', windowsHide: true, timeout: 60000 });

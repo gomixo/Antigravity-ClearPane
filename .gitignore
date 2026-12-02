@@ -3,6 +3,7 @@ node_modules/
 dist/
 plugin/sidecars/panel/assets/
 codex/web/
+dsh/client.js
 
 # Local debugging, screenshots and machine-specific acceptance notes
 .local/

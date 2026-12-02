@@ -4,9 +4,9 @@ Codex 版本与 Antigravity 版本共用 Markdown 渲染、正文批注、待发
 
 ## 构建与启动
 
-需要 Node.js 22 或更高版本。
+需要 Node.js 22 或更高版本。支持 macOS（包括 Apple Silicon）；本机验证环境为 macOS 27.2 / arm64。macOS 可通过 `brew install node` 安装 Node.js，安装后应确认 `node --version` 在终端可用。
 
-```powershell
+```sh
 npm ci
 npm run build:codex
 npm run start:codex -- "." "README.md"
@@ -16,11 +16,13 @@ npm run start:codex -- "." "README.md"
 
 可分发目录为 `dist/codex-clearpane/`，包含服务、网页、字体、技能、图标与依赖许可证。该目录运行时只需要 Node.js，无需 `npm install`。浏览器包包含 KaTeX 字体和 Mermaid，本地文档、公式、图表和图片可离线使用；网络图片仍需要网络。
 
+macOS 在评论框中支持 ⌘+Enter 加入待发送，同时保留 Ctrl+Enter；复制使用 ⌘C。普通 Enter 仍为换行。
+
 ## 安装插件
 
 构建后运行：
 
-```powershell
+```sh
 npm run install:codex
 ```
 
@@ -28,7 +30,7 @@ npm run install:codex
 
 更新前先保存需要的评论并停用旧服务，然后运行：
 
-```powershell
+```sh
 npm run build:codex
 npm run install:codex -- --update
 ```
@@ -40,7 +42,7 @@ npm run install:codex -- --update
 ```toml
 [mcp_servers.clearpane]
 command = "node"
-args = ["D:/你的路径/codex-clearpane/server.mjs"]
+args = ["/Users/你的用户名/路径/codex-clearpane/server.mjs"]
 ```
 
 此方式不会同时安装 Skill；优先使用完整插件目录。
@@ -86,3 +88,21 @@ Agent 调用 `open_reader`，显式传入当前任务的绝对工作区目录、
 MCP UI 的资源策略默认不允许外部网络图片，受宿主限制时会显示加载失败提示；需要查看网络图片时使用返回的本地浏览器阅读页。本地图片通过鉴权工具传输。阅读页和 MCP 面板均只读源文档，只有 Agent 收到用户明确提交的评审后才执行修改。
 
 本地安装与公开上架是不同流程；插件包未发布到公共插件目录。有关来源及能力边界，见 [可行性研究](Codex版本可行性研究.md)。
+
+## macOS 开发验证
+
+```sh
+npm ci
+npm run build:all
+npm test
+```
+
+界面测试从 `PATH` 查找 `agent-browser`；也可设置 `AGENT_BROWSER_BIN` 为其可执行文件绝对路径。缺少该工具时会明确跳过界面测试。Antigravity 接口及图片测试还需要本机安装的 Sidecar SDK，图片测试需要 OpenSSL。
+
+复用专用 agent Chrome 测试时，先确认它的 CDP 端口可用，然后串行执行以避免多个标签页互相切换导致可见性暂停：
+
+```sh
+AGENT_BROWSER_CDP=9222 node --test --test-concurrency=1 tests/*.test.mjs
+```
+
+测试仅关闭自己的标签页，保留外部 Chrome。外部 Chrome 保留证书校验，图片测试会验证自签名 HTTPS 图片被拒绝；独立测试浏览器则通过临时忽略证书错误验证 HTTPS 图片加载。`scripts/ui-check.mjs` 是旧的独立验收脚本，工具路径同样从 `PATH` 解析。

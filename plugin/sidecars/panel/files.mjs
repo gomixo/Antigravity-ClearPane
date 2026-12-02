@@ -7,11 +7,14 @@ export class FileError extends Error {
 }
 
 export function validateLocalPath(value) {
+  if (typeof value === 'string' && /^[\\/]{2}/.test(value)) {
+    throw new FileError('UNSUPPORTED_PATH', '不支持网络共享或设备路径。');
+  }
   if (typeof value !== 'string' || !value || value.includes('\0') || !path.isAbsolute(value)) {
     throw new FileError('INVALID_PATH', '请输入本地 Markdown 完整路径。');
   }
-  if (/^[\\/]{2}/.test(value) || (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(value))) {
-    throw new FileError('UNSUPPORTED_PATH', '首版仅支持 Windows 本地磁盘文件。');
+  if (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(value)) {
+    throw new FileError('UNSUPPORTED_PATH', '请使用包含盘符的本地完整路径。');
   }
   if (process.platform === 'win32' && value.slice(2).includes(':')) {
     throw new FileError('UNSUPPORTED_PATH', '不支持设备路径或文件数据流。');
